@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Find a free port starting from the given base port
+find_free_port() {
+  local port=$1
+  while lsof -i :"$port" &>/dev/null; do
+    port=$((port + 1))
+  done
+  echo "$port"
+}
+
+# Clean up any stale containers from previous runs
+docker compose down --remove-orphans 2>/dev/null || true
+
+export WEB_PORT=$(find_free_port 3001)
+export DB_PORT=$(find_free_port 5432)
+export REDIS_PORT=$(find_free_port 6379)
+
+echo "Starting YouTube Learn with ports:"
+echo "  Web:      http://localhost:$WEB_PORT"
+echo "  Postgres: localhost:$DB_PORT"
+echo "  Redis:    localhost:$REDIS_PORT"
+echo ""
+
+# Start infrastructure first
+docker compose up -d db redis
+echo "Waiting for database to be healthy..."
+docker compose exec db sh -c 'until pg_isready -U youtube_learn -d youtube_learn_development -q; do sleep 1; done'
+
+# Start web and css, then prepare database
+docker compose up -d web css
+echo "Preparing database..."
+docker compose exec web bin/rails db:prepare 2>&1 | tail -5
+docker compose exec web bin/rails runner "load Rails.root.join('db/queue_schema.rb')" > /dev/null 2>&1 || true
+echo "Database ready."
+
+# Now start jobs worker (tables exist)
+docker compose up -d jobs
+
+echo ""
+echo "All services running. Open http://localhost:$WEB_PORT"
+echo ""
+
+# Follow logs if no -d flag was passed, otherwise just exit
+if [[ "${1:-}" != "-d" ]]; then
+  docker compose logs -f
+fi

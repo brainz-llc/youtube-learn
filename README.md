@@ -11,7 +11,7 @@ Knowledge extraction and analysis engine for YouTube videos. Processes videos th
 - **Solid Queue** for background jobs
 - **Tailwind CSS v4** for frontend
 - **Claude Vision API** for video frame analysis
-- **OpenAI text-embedding-3-small** for vector embeddings
+- **Ollama** (nomic-embed-text) for vector embeddings
 - **yt-dlp + ffmpeg** for video/frame extraction
 
 ## Setup
@@ -19,33 +19,41 @@ Knowledge extraction and analysis engine for YouTube videos. Processes videos th
 ### Prerequisites
 
 - Docker & Docker Compose
+- [Ollama](https://ollama.ai) running locally with `nomic-embed-text` model
 - An Anthropic API key (for video analysis)
-- An OpenAI API key (for embeddings)
 
 ### Quick Start
 
 ```bash
-# Clone and start services
-docker compose up -d
+# 1. Install Ollama and pull the embedding model
+brew install ollama
+ollama pull nomic-embed-text
 
-# Setup database
-docker compose exec web bin/rails db:prepare
+# 2. Configure your API key
+cp .env.sample .env
+# Edit .env and add your ANTHROPIC_API_KEY
 
-# Load Solid Queue schema
-docker compose exec web bin/rails runner "load Rails.root.join('db/queue_schema.rb')"
-
-# Start the app
-docker compose up
+# 3. Start everything (auto-detects free ports, prepares DB)
+bin/start        # foreground with logs
+bin/start -d     # background (detached)
 ```
 
-The app runs on **http://localhost:3001**.
+`bin/start` automatically:
+- Finds free ports if 3001/5432/6379 are already in use
+- Stops stale containers from previous runs
+- Starts DB and Redis, waits for them to be healthy
+- Prepares the database and Solid Queue schema
+- Starts the web server, CSS watcher, and background job worker
 
 ### Environment Variables
 
-| Variable | Description |
-|----------|-------------|
-| `ANTHROPIC_API_KEY` | Claude API key for video analysis |
-| `OPENAI_API_KEY` | OpenAI API key for embeddings |
+Copy `.env.sample` to `.env` and fill in:
+
+| Variable | Description | Required |
+|----------|-------------|----------|
+| `ANTHROPIC_API_KEY` | Claude API key for video analysis | Yes |
+
+Ollama runs on your host machine (port 11434) and is accessed from Docker via `host.docker.internal`.
 
 ## Processing Pipeline
 
@@ -161,17 +169,31 @@ Exposes the knowledge base to Claude Desktop (or any MCP client) via 8 tools.
 | `knowledge_stats` | Overall knowledge base stats |
 | `find_related_videos` | Semantically similar videos (requires embeddings) |
 
-### Claude Desktop Configuration
+### Configuration
 
-Add to `~/.claude/claude_desktop_config.json`:
+The MCP server is exposed via `bin/mcp`, which resolves the project path dynamically (no hardcoded paths).
+
+**Claude Desktop** — add to `~/Library/Application Support/Claude/claude_desktop_config.json`:
 
 ```json
 {
   "mcpServers": {
     "youtube-learn": {
-      "command": "docker",
-      "args": ["compose", "exec", "-T", "web", "ruby", "script/mcp_server.rb"],
-      "cwd": "/Users/afmp/youtube_learn"
+      "command": "/bin/bash",
+      "args": ["/path/to/youtube-learn/bin/mcp"]
+    }
+  }
+}
+```
+
+**Claude Code (global)** — add to `~/.claude/settings.json`:
+
+```json
+{
+  "mcpServers": {
+    "youtube-learn": {
+      "command": "/bin/bash",
+      "args": ["/path/to/youtube-learn/bin/mcp"]
     }
   }
 }
@@ -180,7 +202,7 @@ Add to `~/.claude/claude_desktop_config.json`:
 ### Running Standalone
 
 ```bash
-docker compose exec -T web ruby script/mcp_server.rb
+bin/mcp
 ```
 
 ## Project Structure

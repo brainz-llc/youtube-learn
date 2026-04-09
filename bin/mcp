@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# MCP server entry point for Claude Desktop and Claude Code.
+# Resolves the project root dynamically so no paths are hardcoded.
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+exec docker compose -f "$PROJECT_DIR/docker-compose.yml" exec -T web ruby script/mcp_server.rb
